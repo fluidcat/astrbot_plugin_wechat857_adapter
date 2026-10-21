@@ -23,7 +23,7 @@ from astrbot.api.platform import (
 from astrbot.core import astrbot_config as global_config
 from astrbot.core.message.components import *
 from astrbot.core.message.message_event_result import MessageChain
-from astrbot.core.pipeline.waking_check.stage import UNIQUE_SESSION_ID_BUILDERS
+from astrbot.core.event_bus import UNIQUE_SESSION_ID_BUILDERS
 from astrbot.core.platform.message_session import MessageSesion
 from astrbot.core.utils.astrbot_path import get_astrbot_data_path, get_astrbot_plugin_path
 from .client import Wechat857Client
