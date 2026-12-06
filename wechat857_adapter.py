@@ -11,7 +11,6 @@ import aiohttp
 import anyio
 from cachetools import TTLCache
 
-from astrbot import logger
 from astrbot.api.platform import (
     AstrBotMessage,
     MessageMember,
@@ -29,6 +28,8 @@ from astrbot.core.utils.astrbot_path import get_astrbot_data_path, get_astrbot_p
 from .client import Wechat857Client
 from .messsage_decorator import WechatMsg
 from .wechat857_event import WeChat857Event
+from .wechat857_sender import WeChat857Sender
+from .wechat857_trace import logger, trace, trace_by_message
 
 try:
     from defusedxml import ElementTree as eT
@@ -433,6 +434,11 @@ class WeChat857Adapter(Platform):
                 break
         return False
 
+    @trace_by_message(
+        id_fn=lambda self, msg: (
+            f"{self.bot_id}#{mid}" if (mid := msg.get("NewMsgId")) else self.bot_id
+        )
+    )
     async def handle_message(self, message: Dict[str, Any]):
         """
         处理从 WebSocket 接收到的消息。
@@ -440,7 +446,7 @@ class WeChat857Adapter(Platform):
         if '<sysmsg type="dynacfg">' not in message.get("Content", {}).get("string", ""):
             logger.debug(f"收到 轮训 消息: {message}")
         try:
-            if message.get("MsgId") and message.get("FromUserName"):
+            if message.get("NewMsgId") and message.get("FromUserName"):
                 abm = await self.convert_message(message)
                 if abm:
                     # 创建 WeChat857Event 实例
@@ -468,7 +474,7 @@ class WeChat857Adapter(Platform):
         """
         abm = AstrBotMessage()
         abm.raw_message = raw_message
-        abm.message_id = str(raw_message.get("MsgId"))
+        abm.message_id = str(raw_message.get("NewMsgId"))
         abm.timestamp = raw_message.get("CreateTime")
         abm.self_id = self.wxid
 
@@ -718,7 +724,7 @@ class WeChat857Adapter(Platform):
         # 图片消息
         from_user_name = raw_message.get("FromUserName", {}).get("string", "")
         to_user_name = raw_message.get("ToUserName", {}).get("string", "")
-        msg_id = raw_message.get("MsgId")
+        msg_id = raw_message.get("NewMsgId")
         image_bs64_data = await self.client.download_image(
             from_user_name, to_user_name, msg_id
         )
@@ -752,7 +758,7 @@ class WeChat857Adapter(Platform):
         bufid = 0
         to_user_name = raw_message.get("ToUserName", {}).get("string", "")
         from_user_name = raw_message.get("FromUserName", {}).get("string", "")
-        msg_id = raw_message.get("MsgId")
+        msg_id = raw_message.get("NewMsgId")
 
         voicemsg = self._format_to_xml(content, (abm.type != MessageType.GROUP_MESSAGE)).find("voicemsg")
         bufid = voicemsg.get("bufid") or "0"
@@ -796,7 +802,7 @@ class WeChat857Adapter(Platform):
     @WechatMsg.do(msg_type="43")
     async def convert_video_message(self, abm: AstrBotMessage, raw_message: dict, content: str):
         # 视频消息
-        msg_id = raw_message.get("MsgId")
+        msg_id = raw_message.get("NewMsgId")
         video_b64 = await self.client.download_video(msg_id)
         if video_b64:
             video_byte = base64.b64decode(video_b64)
@@ -1166,30 +1172,16 @@ class WeChat857Adapter(Platform):
     async def send_by_session(
             self, session: MessageSesion, message_chain: MessageChain
     ):
-        dummy_message_obj = AstrBotMessage()
-        dummy_message_obj.session_id = session.session_id
-        dummy_message_obj.message = message_chain.chain
-        # 根据 session_id 判断消息类型
-        if "@chatroom" in session.session_id:
-            dummy_message_obj.type = MessageType.GROUP_MESSAGE
-            if "#" in session.session_id:
-                dummy_message_obj.group_id = session.session_id.split("#")[0]
-            else:
-                dummy_message_obj.group_id = session.session_id
-            dummy_message_obj.sender = MessageMember(user_id="", nickname="")
-        else:
-            dummy_message_obj.type = MessageType.FRIEND_MESSAGE
-            dummy_message_obj.group_id = ""
-            dummy_message_obj.sender = MessageMember(user_id="", nickname="")
-        sending_event = WeChat857Event(
-            message_str="",
-            message_obj=dummy_message_obj,
-            platform_meta=self.meta(),
-            session_id=session.session_id,
-            adapter=self,
-        )
-        # 调用实例方法 send
-        await sending_event.send(message_chain)
+        """与事件发送共用 ``WeChat857Sender`` 的分发逻辑，不再构造临时事件。"""
+        is_group = "@chatroom" in session.session_id
+        group_id = session.session_id.split("#")[0] if is_group else ""
+        with trace(self.bot_id):
+            await WeChat857Sender(
+                self,
+                session.session_id,
+                group_id=group_id,
+                is_group=is_group,
+            ).send(message_chain)
 
     async def webhook_callback(self, request: Any) -> Any:
         # msg: dict = await request.json
