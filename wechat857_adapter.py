@@ -1,6 +1,7 @@
 import asyncio
 from datetime import datetime
 import inspect
+import json
 import os.path
 import shutil
 import time
@@ -466,7 +467,7 @@ class WeChat857Adapter(Platform):
         except json.JSONDecodeError:
             logger.error(f"无法解析 轮训 消息为 JSON: {message}")
         except Exception as e:
-            logger.error(f"处理 轮训 消息时发生错误: {e}")
+            logger.error(f"处理 轮训 消息时发生错误: {e}, message: {message}")
 
     async def convert_message(self, raw_message: dict) -> AstrBotMessage | None:
         """
@@ -724,7 +725,7 @@ class WeChat857Adapter(Platform):
         # 图片消息
         from_user_name = raw_message.get("FromUserName", {}).get("string", "")
         to_user_name = raw_message.get("ToUserName", {}).get("string", "")
-        msg_id = raw_message.get("NewMsgId")
+        msg_id = raw_message.get("MsgId")
         image_bs64_data = await self.client.download_image(
             from_user_name, to_user_name, msg_id
         )
@@ -758,7 +759,7 @@ class WeChat857Adapter(Platform):
         bufid = 0
         to_user_name = raw_message.get("ToUserName", {}).get("string", "")
         from_user_name = raw_message.get("FromUserName", {}).get("string", "")
-        msg_id = raw_message.get("NewMsgId")
+        msg_id = raw_message.get("MsgId")
 
         voicemsg = self._format_to_xml(content, (abm.type != MessageType.GROUP_MESSAGE)).find("voicemsg")
         bufid = voicemsg.get("bufid") or "0"
@@ -802,7 +803,7 @@ class WeChat857Adapter(Platform):
     @WechatMsg.do(msg_type="43")
     async def convert_video_message(self, abm: AstrBotMessage, raw_message: dict, content: str):
         # 视频消息
-        msg_id = raw_message.get("NewMsgId")
+        msg_id = raw_message.get("MsgId")
         video_b64 = await self.client.download_video(msg_id)
         if video_b64:
             video_byte = base64.b64decode(video_b64)
