@@ -4,7 +4,7 @@ import sys
 
 from astrbot import logger
 from astrbot.api.star import Context, Star, register
-from astrbot.core import AstrBotConfig
+from astrbot.api import AstrBotConfig
 from astrbot.core.star.filter.custom_filter import CustomFilter
 from pymediainfo import MediaInfo  # noqa: F401 触发astrbot安装requirements.txt
 from astrbot.api.event import filter, AstrMessageEvent

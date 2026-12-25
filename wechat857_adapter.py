@@ -20,11 +20,11 @@ from astrbot.api.platform import (
     register_platform_adapter,
     MessageType,
 )
-from astrbot.core import astrbot_config as global_config
 from astrbot.core.message.components import *
 from astrbot.core.message.message_event_result import MessageChain
 from astrbot.core.event_bus import UNIQUE_SESSION_ID_BUILDERS
 from astrbot.core.platform.message_session import MessageSesion
+from astrbot.core.platform.platform import StatefulPlatform
 from astrbot.core.utils.astrbot_path import get_astrbot_data_path, get_astrbot_plugin_path
 from .client import Wechat857Client
 from .messsage_decorator import WechatMsg
@@ -94,7 +94,7 @@ WX857_LOGO = os.path.realpath(os.path.join(get_astrbot_plugin_path(), "astrbot_p
     adapter_display_name="wechat-857",
     logo_path=WX857_LOGO
 )
-class WeChat857Adapter(Platform):
+class WeChat857Adapter(StatefulPlatform):
     """Wechat857 Adapter"""
 
     def __init__(self, config: dict, settings: dict, event_queue: asyncio.Queue):
@@ -208,10 +208,11 @@ class WeChat857Adapter(Platform):
                     logger.info(f"登录失败或超时, {self.bot_id} 适配器将关闭。")
                     await self.terminate()
                     self.config.update({"enable": False})
-                    astrbot_config.save_config()
+                    if self.persist_state is not None:
+                        await self.persist_state({"enable": False})
                     return
 
-        self.save_credentials()  # 登录成功后保存凭据
+        await self.save_credentials()  # 登录成功后保存凭据
         await self.client_prepare()
 
         if self.webhook_mode:
@@ -383,7 +384,7 @@ class WeChat857Adapter(Platform):
             logger.debug(f"异步下载失败：{str(e)}")
             return ""
 
-    def save_credentials(self):
+    async def save_credentials(self):
         if not self.wxid:
             raise Exception("wxid为空, 请检查设备登录状态")
         credentials_file = os.path.join(get_astrbot_data_path(), f"wechat857_{self.wxid}_credentials.json")
@@ -403,9 +404,10 @@ class WeChat857Adapter(Platform):
         except Exception as e:
             logger.error(f"保存 {self.bot_id} 凭据失败: {e}")
         # 保存wxid到消息平台配置
-        self.config["wx857_wxid"] = self.wxid
-        self.config["webhook_uuid"] = self.wxid
-        global_config.save_config()
+        state = {"wx857_wxid": self.wxid, "webhook_uuid": self.wxid}
+        self.config.update(state)
+        if self.persist_state is not None:
+            await self.persist_state(state)
 
     async def check_login_status(self, uuid: str):
         """
@@ -1158,8 +1160,6 @@ class WeChat857Adapter(Platform):
             if self.query_message_handle_task:
                 self.query_message_handle_task.cancel()
             self._shutdown_event.set()
-            # self.config.update({"enable": False})
-            # astrbot_config.save_config()
         except Exception as er:
             pass
         logger.info(f"终止 {self.bot_id} 适配器。")
